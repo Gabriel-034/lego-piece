@@ -1,9 +1,9 @@
 import pytest
 import sys
 import os
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)).replace('tests', ''))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from app import app, db, User, News
+from app import app, db, User, Piece
 
 @pytest.fixture
 def client():
@@ -21,36 +21,25 @@ def client():
         with app.app_context():
             db.drop_all()
 
-class TestAPI:
+class TestPiecesAPI:
     
     def test_login_success(self, client):
-        """Test login valide"""
         rv = client.post('/api/login', json={'username': 'test', 'password': 'test'})
-        assert rv.status_code == 401  # Password mock échoue (normal)
+        assert rv.status_code == 401
         
     def test_login_fail(self, client):
-        """Test login invalide"""
         rv = client.post('/api/login', json={'username': 'wrong', 'password': 'wrong'})
         assert rv.status_code == 401
-        assert b'Identifiants invalides' in rv.data  # ✅ Français
-    
-    def test_add_news_without_token(self, client):
-        """Test ajout news sans token (401)"""
-        rv = client.post('/api/news', json={'url': 'https://example.com'})
+        assert b'Identifiants invalides' in rv.data
+        
+    def test_add_piece_without_token(self, client):
+        rv = client.post('/api/pieces', json={'reference': '12345', 'quantite_totale': 10})
         assert rv.status_code == 401
         
-    def test_get_news_without_token(self, client):
-        """Test liste sans token (401)"""
-        rv = client.get('/api/news')
+    def test_get_pieces_without_token(self, client):
+        rv = client.get('/api/pieces')
         assert rv.status_code == 401
         
-    def test_news_endpoints_exist(self, client):
-        """Test que les endpoints existent"""
-        rv = client.get('/')
-        assert rv.status_code == 404
-        
-        rv = client.post('/api/login')
-        assert rv.status_code == 415  # ✅ Unsupported Media Type (pas de Content-Type)
-        
-        rv = client.post('/api/news')
-        assert rv.status_code == 401
+    def test_api_publique_disponibles(self, client):
+        rv = client.get('/api/pieces/disponibles')
+        assert rv.status_code == 200

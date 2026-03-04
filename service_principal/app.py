@@ -6,26 +6,32 @@ from datetime import datetime
 import requests
 
 app = Flask(__name__)
-app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///news.db'
+app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///pieces.db'
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 app.config['JWT_SECRET_KEY'] = 'super-secret-key-change-in-prod'
 
 db = SQLAlchemy(app)
 jwt = JWTManager(app)
 
-class News(db.Model):
+class Piece(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    url = db.Column(db.String(500), unique=True, nullable=False)
-    title = db.Column(db.String(200))
-    verified = db.Column(db.Boolean, default=False)
+    reference = db.Column(db.String(50), unique=True, nullable=False)
+    nom = db.Column(db.String(100))
+    quantite_totale = db.Column(db.Integer, default=0)
+    quantite_utilisee = db.Column(db.Integer, default=0)
+    disponible = db.Column(db.Integer)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    
+    @property
+    def disponible(self):
+        return self.quantite_totale - self.quantite_utilisee
 
 class User(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     username = db.Column(db.String(80), unique=True, nullable=False)
     password_hash = db.Column(db.String(120), nullable=False)
 
-VERIFICATION_SERVICE_URL = 'http://localhost:5001/api/verify'
+COLLECTION_SERVICE_URL = 'http://localhost:5001/api/pieces/utilisees'
 
 with app.app_context():
     db.create_all()
@@ -47,36 +53,69 @@ def login():
         return jsonify({'access_token': token})
     return jsonify({'message': 'Identifiants invalides'}), 401
 
-@app.route('/api/news', methods=['POST'])
+@app.route('/api/pieces', methods=['POST'])
 @jwt_required()
-def add_news():
+def add_piece():
     data = request.get_json()
-    url = data['url']
+    ref = data['reference']
+    nom = data.get('nom', '')
+    quantite = data['quantite_totale']
+
+    utilisees = get_pieces_utilisees(ref)
     
-    
-    result = verify_news_url(url)
-    
-    news = News(url=url, title=result.get('title', ''), verified=result.get('is_verified', False))
-    db.session.add(news)
+    piece = Piece(
+        reference=ref,
+        nom=nom,
+        quantite_totale=quantite,
+        quantite_utilisee=utilisees.get(ref, 0)
+    )
+    db.session.add(piece)
     db.session.commit()
     
     return jsonify({
-        'id': news.id,
-        'url': news.url,
-        'verified': news.verified,
-        'title': news.title
+        'id': piece.id,
+        'reference': piece.reference,
+        'nom': piece.nom,
+        'disponible': piece.disponible
     }), 201
 
-@app.route('/api/news', methods=['GET'])
+@app.route('/api/pieces', methods=['GET'])
 @jwt_required()
-def get_news():
-    news = News.query.all()
+def get_pieces_disponibles():
+    pieces = Piece.query.all()
     return jsonify([{
-        'id': n.id, 'url': n.url, 'verified': n.verified, 'title': n.title
-    } for n in news])
+        'id': p.id,
+        'reference': p.reference,
+        'nom': p.nom,
+        'quantite_totale': p.quantite_totale,
+        'quantite_utilisee': p.quantite_utilisee,
+        'disponible': p.disponible
+    } for p in pieces])
 
-def verify_news_url(url):
-    return {'is_verified': True, 'title': f'Article: {url}'}
+@app.route('/api/pieces/disponibles', methods=['GET'])
+def get_pieces_publiques():
+    pieces = Piece.query.filter(Piece.disponible > 0).all()
+    return jsonify([{
+        'reference': p.reference,
+        'nom': p.nom,
+        'disponible': p.disponible
+    } for p in pieces])
+
+def get_pieces_utilisees(reference):
+    try:
+        headers = {'Authorization': 'Bearer service-token'}
+        response = requests.post(
+            COLLECTION_SERVICE_URL,
+            json={'reference': reference},
+            headers=headers,
+            timeout=10
+        )
+        if response.status_code == 200:
+            data = response.json()
+            return {data['reference']: data['quantite']}
+        return {}
+    except:
+        return {}
 
 if __name__ == '__main__':
     app.run(debug=True, port=5000)
