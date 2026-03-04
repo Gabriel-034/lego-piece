@@ -21,10 +21,6 @@ class Piece(db.Model):
     quantite_utilisee = db.Column(db.Integer, default=0)
     disponible = db.Column(db.Integer)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    
-    @property
-    def disponible(self):
-        return self.quantite_totale - self.quantite_utilisee
 
 class User(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -94,11 +90,14 @@ def get_pieces_disponibles():
 
 @app.route('/api/pieces/disponibles', methods=['GET'])
 def get_pieces_publiques():
-    pieces = Piece.query.filter(Piece.disponible > 0).all()
+    pieces = Piece.query.filter(
+        (Piece.quantite_totale - Piece.quantite_utilisee) > 0
+    ).all()
+    
     return jsonify([{
         'reference': p.reference,
         'nom': p.nom,
-        'disponible': p.disponible
+        'disponible': p.quantite_totale - p.quantite_utilisee
     } for p in pieces])
 
 def get_pieces_utilisees(reference):
